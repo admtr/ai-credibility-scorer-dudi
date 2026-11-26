@@ -33,6 +33,8 @@ Domyślnym modelem jest **`DeepSeek-V3.1`** udostępniany przez PCSS (`https://l
 
 ## Jak uruchomić
 
+> Instrukcja krok po kroku z kluczem API, przykładami i rozwiązywaniem problemów: [URUCHOMIENIE.md](URUCHOMIENIE.md).
+
 ### Wymagania
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
