@@ -27,11 +27,21 @@ public sealed class RelationsRiskRule : IRiskRule
         var companies = relations.Value!.Companies;
         var risky = companies.Where(c => c.Verdict >= RiskLevel.High).ToList();
 
+        // Firma powiązana bez werdyktu (agent jej nie zbadał) to brak wiedzy, a nie „bez ryzyka”.
+        var notAssessed = companies.Where(c => c.Verdict is null).Select(c => c.Link.CompanyName).Distinct().ToList();
+
+        if (notAssessed.Count > 0)
+            checks.Add(relations.Summary(CheckOutcome.Info, $"firmy powiązane, których ryzyka nie oceniono: {string.Join(", ", notAssessed)}"));
+
         if (risky.Count == 0)
         {
-            checks.Add(relations.Summary(CheckOutcome.Passed, companies.Count == 0
-                ? "członkowie zarządu nie zasiadają w zarządach innych firm z rejestru"
-                : $"powiązane firmy bez wysokiego ryzyka: {string.Join(", ", companies.Select(c => c.Link.CompanyName))}"));
+            var assessed = companies.Where(c => c.Verdict is not null).Select(c => c.Link.CompanyName).Distinct().ToList();
+
+            if (companies.Count == 0)
+                checks.Add(relations.Summary(CheckOutcome.Passed, "członkowie zarządu nie zasiadają w zarządach innych firm z rejestru"));
+            else if (assessed.Count > 0)
+                checks.Add(relations.Summary(CheckOutcome.Passed, $"powiązane firmy bez wysokiego ryzyka: {string.Join(", ", assessed)}"));
+
             return;
         }
 

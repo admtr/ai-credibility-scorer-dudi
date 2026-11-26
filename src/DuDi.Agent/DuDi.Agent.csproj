@@ -3,17 +3,21 @@
   <!-- Agent: instrukcje systemowe, kontekst, narzędzia i konfiguracja IChatClient (Ollama lub API zgodne z OpenAI, np. PCSS). -->
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI" Version="1.28.0" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.0" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.0" />
+    <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="OllamaSharp" Version="5.5.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\DuDi.Core\DuDi.Core.csproj" />
+    <ProjectReference Include="..\DuDi.Knowledge\DuDi.Knowledge.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Prompts\system-prompt.md" LogicalName="DuDi.Agent.Prompts.system-prompt.md" />
+    <EmbeddedResource Include="Prompts\*.md" LogicalName="DuDi.Agent.Prompts.%(Filename)%(Extension)" />
+    <None Include="Skills\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

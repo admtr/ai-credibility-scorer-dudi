@@ -1,17 +1,20 @@
 using DuDi.Agent;
 using DuDi.Agent.Tools;
+using DuDi.Composition;
 using DuDi.Core.Registry;
 
 namespace DuDi.Cli;
 
 /// <summary>Pętla czatu w konsoli: komendy, strumieniowanie odpowiedzi, przerwanie odpowiedzi przez Ctrl+C.</summary>
-public sealed class ChatLoop(DuDiAgent agent, RegistryTools tools, IDemoCompanyCatalog? demoCatalog)
+public sealed class ChatLoop(IDemoCompanyCatalog? demoCatalog = null)
 {
     private CancellationTokenSource? currentTurn;
+    private DuDiAgent agent = null!;
 
-    public async Task RunAsync()
+    public async Task RunAsync(DuDiAgentHandle handle)
     {
-        tools.Invoked += call => ConsoleUi.Dim($"  [narzędzie] {call.Name}({call.Arguments})");
+        agent = handle.Agent;
+        handle.Feed.Started += call => ConsoleUi.Dim($"  [narzędzie] {call.Name}({call.Arguments})");
 
         // Ctrl+C przerywa bieżącą odpowiedź; poza odpowiedzią zamyka program jak zwykle.
         Console.CancelKeyPress += (_, e) =>
@@ -66,8 +69,28 @@ public sealed class ChatLoop(DuDiAgent agent, RegistryTools tools, IDemoCompanyC
 
         try
         {
-            await foreach (var chunk in agent.AskAsync(message, turn.Token))
-                Console.Write(chunk);
+            AgentChunkKind? previous = null;
+
+            await foreach (var chunk in agent.AskStreamingAsync(message, turn.Token))
+            {
+                if (chunk.Kind != previous && chunk.Kind == AgentChunkKind.Review)
+                {
+                    Console.WriteLine();
+                    ConsoleUi.Warning("\n[Recenzent / walidator cytatów – uwagi]");
+                }
+                else if (chunk.Kind != previous && chunk.Kind == AgentChunkKind.Correction)
+                {
+                    Console.WriteLine();
+                    ConsoleUi.Write("\nDuDi (poprawiona odpowiedź)> ", ConsoleColor.Cyan);
+                }
+
+                previous = chunk.Kind;
+
+                if (chunk.Kind == AgentChunkKind.Review)
+                    ConsoleUi.WriteLine(chunk.Text, ConsoleColor.Yellow);
+                else
+                    Console.Write(chunk.Text);
+            }
 
             Console.WriteLine();
 
@@ -77,12 +100,12 @@ public sealed class ChatLoop(DuDiAgent agent, RegistryTools tools, IDemoCompanyC
         catch (OperationCanceledException) when (turn.IsCancellationRequested)
         {
             Console.WriteLine();
-            ConsoleUi.Warning("Przerwano odpowiedź. Ta tura nie została zapisana w historii rozmowy.");
+            ConsoleUi.Warning("Przerwano odpowiedź.");
         }
         catch (HttpRequestException ex)
         {
             Console.WriteLine();
-            ConsoleUi.Error($"Brak połączenia z modelem: {ex.Message}. Sprawdź, czy Ollama działa (ollama serve).");
+            ConsoleUi.Error($"Brak połączenia z modelem albo rejestrem: {ex.Message}");
         }
         catch (Exception ex)
         {

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- RAG: baza wiedzy z przepisów i procedur (indeks leksykalny BM25 + opcjonalnie embeddingi z Ollamy). -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.0" />
+  </ItemGroup>
+
+</Project>

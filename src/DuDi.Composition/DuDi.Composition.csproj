@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Composition Root: rejestracja zależności wspólna dla konsoli, aplikacji webowej i serwera MCP. -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DuDi.Agent\DuDi.Agent.csproj" />
+    <ProjectReference Include="..\DuDi.Sources\DuDi.Sources.csproj" />
+    <ProjectReference Include="..\DuDi.Knowledge\DuDi.Knowledge.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\data\fixtures\**\*" LinkBase="data\fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\data\knowledge\**\*" LinkBase="data\knowledge" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

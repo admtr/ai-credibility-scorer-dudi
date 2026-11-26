@@ -19,11 +19,11 @@
     <ProjectReference Include="..\..\src\DuDi.Core\DuDi.Core.csproj" />
     <ProjectReference Include="..\..\src\DuDi.Sources\DuDi.Sources.csproj" />
     <ProjectReference Include="..\..\src\DuDi.Agent\DuDi.Agent.csproj" />
+    <ProjectReference Include="..\..\src\DuDi.Composition\DuDi.Composition.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\data\fixtures\**\*" LinkBase="data\fixtures" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\data\samples\**\*" LinkBase="data\samples" CopyToOutputDirectory="PreserveNewest" />
+        <None Include="..\..\data\samples\**\*" LinkBase="data\samples" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -169,7 +169,7 @@ public sealed class ContextBuilder(bool isTestData)
                $"NIP {company.Link.Nip.ToDisplayString()} (wstępne ryzyko: {verdict})";
     }
 
-    private static string Label(CheckOutcome outcome) => outcome switch
+    public static string Label(CheckOutcome outcome) => outcome switch
     {
         CheckOutcome.Passed => "OK",
         CheckOutcome.Problem => "PROBLEM",
