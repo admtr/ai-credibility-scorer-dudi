@@ -167,7 +167,6 @@
     private string? startupError;
     private string input = "";
     private bool busy;
-    private string limitsText = "";
     private CancellationTokenSource? cts;
 
     private string[] Examples => Data.Source == DataSourceKind.Mock
@@ -179,7 +178,6 @@
     protected override async Task OnInitializedAsync()
     {
         Store.CaseChanged += OnCaseChanged;
-        limitsText = "";
 
         try
         {

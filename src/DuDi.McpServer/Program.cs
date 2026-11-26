@@ -18,7 +18,9 @@ var data = builder.Configuration.GetSection(DataOptions.SectionName).Get<DataOpt
 var limits = builder.Configuration.GetSection(InvestigationLimits.SectionName).Get<InvestigationLimits>() ?? new InvestigationLimits();
 var knowledgeOptions = builder.Configuration.GetSection(KnowledgeOptions.SectionName).Get<KnowledgeOptions>() ?? new KnowledgeOptions();
 
-// Domena serwera: jedna szafa z teczkami na cały proces serwera (identyfikatory spraw S1, S2, …).
+// Domena serwera: osobny kontener z jedną szafą teczek na cały proces (identyfikatory spraw S1, S2, …).
+// Celowo oddzielony od kontenera ASP.NET – narzędzia MCP muszą istnieć przed zbudowaniem aplikacji.
+#pragma warning disable ASP0000
 var domain = new ServiceCollection()
     .AddDuDiCore(limits)
     .AddDuDiSources(data)
@@ -26,6 +28,7 @@ var domain = new ServiceCollection()
     .AddSingleton(new ContextBuilder(data.Source == DataSourceKind.Mock))
     .AddScoped<InvestigationTools>()
     .BuildServiceProvider();
+#pragma warning restore ASP0000
 var scope = domain.CreateScope();
 var tools = scope.ServiceProvider.GetRequiredService<InvestigationTools>();
 var store = scope.ServiceProvider.GetRequiredService<CaseStore>();

@@ -3,59 +3,70 @@
 ## Przepływ
 
 ```text
-┌────────────┐  pytanie / NIP   ┌──────────────────────────────────────────────┐
-│ Użytkownik │ ───────────────▶ │ DuDi.Cli – pętla czatu, komendy, streaming   │
-└────────────┘ ◀─────────────── │  ServiceCollectionExtensions (DI)            │
-               odpowiedź        └──────────────────────┬───────────────────────┘
-                                                       │
-                                ┌──────────────────────▼───────────────────────┐
-                                │ DuDi.Agent                                   │
-                                │  DuDiAgent: prompt systemowy + historia      │
-                                │  IChatClient + UseFunctionInvocation         │
-                                │  RegistryTools ── cienkie adaptery narzędzi  │
-                                │  ContextBuilder ── fakty/raport → tekst LLM  │
-                                └──────────────────────┬───────────────────────┘
-                                                       │ (ICounterpartyVerifier)
-                                ┌──────────────────────▼───────────────────────┐
-                                │ DuDi.Core                                    │
-                                │  CounterpartyVerifier: NIP → WL → KRS → ...  │
-                                │  RiskScorer + 7 reguł IRiskRule (Rules/*)    │
-                                │  Wąskie porty: IVatWhiteListSource,          │
-                                │   IKrsSource, ICrbrSource, ISanctionsSource, │
-                                │   IPersonRelationsSource, IDemoCompanyCatalog│
-                                └──────────────────────┬───────────────────────┘
-                                                       │
-                                ┌──────────────────────▼───────────────────────┐
-                                │ DuDi.Sources                                 │
-                                │  MockRegistrySource ← teraz (data/fixtures)  │
-                                │  mappery WL / KRS / CRBR / sankcje UE        │
-                                │  klienci HTTP ← etap 3–4 (per port)          │
-                                └──────────────────────────────────────────────┘
+ Użytkownik biznesowy           Deweloper / inny agent AI
+        │                                │
+┌───────▼──────────────┐  ┌──────────────▼──────────────┐
+│ DuDi.Web (Blazor)    │  │ Claude Code / VS Code /      │
+│ DuDi.Cli (konsola)   │  │ MCP Inspector / ERP          │
+└───────┬──────────────┘  └──────────────┬──────────────┘
+        │ DuDiAgentFactory                │
+┌───────▼──────────────────────────┐      │
+│ DuDi.Agent (MAF)                 │      │
+│  Śledczy: ChatClientAgent        │      │
+│   + prompty warstwowe            │      │
+│   + Skills (AgentSkillsProvider) │      │
+│  GroundingValidator ([F#],[P:id])│      │
+│  Recenzent: ChatClientAgent      │      │
+└───────┬───────────────┬──────────┘      │
+        │ w procesie    │ klient MCP      │ MCP (Streamable HTTP)
+        │               └──────────┐      │
+        │                ┌─────────▼──────▼─────────────────────┐
+        │                │ DuDi.McpServer „rejestry-pl”          │
+        │                │  Tools: narzędzia dochodzenia         │
+        │                │  Resources: dudi://sprawy, reguły,    │
+        │                │             przepisy                  │
+        │                │  Prompts: raport-kontrahenta,         │
+        │                │           sprawdz-fakture             │
+        │                └─────────┬────────────────────────────┘
+┌───────▼──────────────────────────▼───────────────────────────┐
+│ InvestigationTools (DuDi.Agent) – te same funkcje w obu trybach │
+│ InvestigationService + CaseStore (DuDi.Core.Investigation)      │
+│  teczka sprawy, obowiązkowe minimum, budżet, zgoda, powiązania  │
+│ RiskScorer + 7 reguł IRiskRule – deterministyczny werdykt        │
+│ KnowledgeBase (DuDi.Knowledge) – RAG z przepisów                 │
+└───────┬─────────────────────────────────────────────────────────┘
+┌───────▼─────────────────────────────────────────────────────────┐
+│ DuDi.Sources: Live (Biała lista, KRS przez HTTP; CSV sankcji UE; │
+│ CRBR i powiązania = NIE SPRAWDZONO) albo Mock (data/fixtures)    │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
-Przykładowa tura w trybie `Tools`:
+Przykładowa tura w trybie `Agentic` (symulowana baza, „Nowy dostawca, kontrakt roczny: 540-915-36-39”):
 
-1. Użytkownik: „Sprawdź 925-575-73-34, rachunek z faktury 20 1240 1037 …”.
-2. Model zgłasza wywołanie `sprawdz_kontrahenta(nip, numerRachunku)`.
-3. Aplikacja waliduje NIP i rachunek (sumy kontrolne), a `CounterpartyVerifier` odpytuje źródła: Biała lista → numer KRS → odpis KRS → CRBR → lista sankcyjna (firma, zarząd, beneficjenci) → powiązania osobowe (jeden poziom w głąb).
-4. `RiskScorer` liczy werdykt i ustalenia. `ContextBuilder` zamienia je na blok `<dane_kontrahenta>`.
-5. Wynik narzędzia wraca do modelu, który tłumaczy go na prosty język według formatu z promptu systemowego.
+1. Agent wczytuje Skill `weryfikacja-nowego-dostawcy` i wywołuje `rozpocznij_sprawe(nip, poziom=wzmozony)` → sprawa S1 z listą obowiązkowych kroków.
+2. `biala_lista(S1)` → fakt [F1] z numerem KRS. Agent decyduje: `krs_odpis(S1)` → [F2], w zarządzie Tomasz Wójcik.
+3. `crbr_beneficjenci`, `sankcje` (firma + zarząd + beneficjenci), `powiazania_osoby(S1, Tomasz Wójcik)` → zasiada w zarządzie spółki „w upadłości”.
+4. Agent sam otwiera sprawę S2 dla tej spółki (`sprawaNadrzedna=S1`), bada ją i wywołuje `ocen_ryzyko(S2)` → WYSOKIE.
+5. `ocen_ryzyko(S1)` → ŚREDNIE (powiązanie z firmą wysokiego ryzyka), z podstawą prawną [P:…] i lukami.
+6. Agent pisze raport z cytatami. `GroundingValidator` sprawdza cytaty i werdykt. Przy problemie Recenzent zgłasza uwagi, a Śledczy poprawia odpowiedź.
 
 ## Najważniejsze decyzje
 
 | Decyzja | Dlaczego |
 |---|---|
-| **Werdykt liczą reguły w C# (`IRiskRule`), a LLM tylko go tłumaczy** | Wynik jest powtarzalny i testowalny (testy jednostkowe dla każdej reguły i scenariusza). Każda z 7 reguł (`src/DuDi.Core/Risk/Rules/`) jest osobną klasą implementującą `IRiskRule`, a `RiskScorer` (`IRiskScorer`) agreguje ich wyniki. Model nie „wymyśla” poziomu ryzyka, a gotowe zalecenia (`Finding.Advice`) ograniczają halucynacje małego modelu. |
-| **Wąskie porty rejestrów (Ports & Adapters / ISP)** | Każdy rejestr ma własny interfejs w `DuDi.Core.Registry` (`IVatWhiteListSource`, `IKrsSource`, `ICrbrSource`, `ISanctionsSource`, `IPersonRelationsSource`). Pozwala to w etapie 3 podmieniać źródła niezależnie od siebie (np. HTTP dla Białej listy i KRS, lokalny CSV dla sankcji UE oraz Mock dla CRBR). |
-| **Jednolita warstwa Use-Case'ów (`ICounterpartyVerifier`)** | Wszystkie 3 operacje (`VerifyAsync`, `CheckAccountAsync`, `FindPersonLinksAsync`) przechodzą przez `CounterpartyVerifier`, a całe formatowanie tekstu dla LLM skupia `ContextBuilder`. Dzięki temu `RegistryTools` (oraz przyszły serwer MCP w etapie 4) są cienkimi adapterami, które tylko walidują wejście. |
-| **Tool calling: 3 wąskie narzędzia** (`sprawdz_kontrahenta`, `sprawdz_rachunek`, `znajdz_powiazania_osoby`) | Model decyduje, *co* sprawdzić (np. sam sprawdza firmę powiązaną), ale nie *jak*: parametry to NIP, rachunek albo imię i nazwisko, nigdy URL. Mała liczba narzędzi jest łatwiejsza dla modelu 4B. Szczegółowe zapytania (WL, KRS, CRBR…) siedzą za jednym narzędziem, bo i tak zawsze idą razem. |
-| **Dwa tryby kontekstu** (`Agent:ContextMode`) | `Tools` (domyślny): model sam wywołuje narzędzia. `Injected`: aplikacja rozpoznaje NIP regexem i dokleja dane. Drugi tryb służy do porównania „aplikacja decyduje” z „model decyduje” oraz jako fallback dla modeli bez tool callingu. |
-| **Mock w formacie prawdziwych API** | Przejście na internet to dopisanie implementacji odpowiednich portów (`IVatWhiteListSource`, `IKrsSource`), bez zmian w agencie i regułach. Testy `SampleParsingTests` dowodzą, że te same mappery czytają prawdziwe odpowiedzi. |
-| **Błąd źródła ≠ „OK”** | Każdy wyjątek źródła daje status `Unavailable`, czyli punkt „NIE SPRAWDZONO” w raporcie i ostrzeżenie o niepełnych danych. Awarię można zasymulować przez `Data:Mock:UnavailableSources`. |
-| **Pochodzenie każdego faktu** | Każde ustalenie i każdy punkt „Co sprawdziliśmy” ma źródło i datę. Prompt każe je cytować. |
-| **`Microsoft.Extensions.AI` (`IChatClient`)** | Jedna abstrakcja dla Ollamy i API zgodnych z OpenAI (PCSS). Model i dostawcę zmienia się w `appsettings.json`. `UseFunctionInvocation` obsługuje pętlę tool callingu. Ten sam stos co w przykładach z zajęć (`sulmar/shelly`). |
-| **Historia rozmowy w pamięci agenta** | Dopytania („dlaczego średnie?”) korzystają z wyników narzędzi zapisanych w historii. Przerwana tura nie trafia do historii. |
-| **Prompt w osobnym pliku** (`src/DuDi.Agent/Prompts/system-prompt.md`) | Łatwo go czytać, porównywać wersje i iterować (`eval/prompt-iterations.md`). |
+| **Agent decyduje, co sprawdzić; kod pilnuje granic** | Kolejność zapytań zależy od faktów, np. powiązana firma w upadłości. Tego nie da się zapisać w stałym łańcuchu, a model robi to dobrze. Bezpieczeństwa i kompletności nie zostawiamy jednak modelowi. `InvestigationPolicy` nie wyda werdyktu bez obowiązkowego minimum, a budżet, limit głębokości i zgoda użytkownika są egzekwowane w narzędziach. To zasada z wykładu: „Skill prowadzi, kod pilnuje reguł”. |
+| **Teczka sprawy (working state) z identyfikatorami faktów** | Każdy fakt ma `[F#]`, źródło i datę (provenance). Agent cytuje identyfikatory, a `GroundingValidator` sprawdza je w kodzie razem ze zgodnością werdyktu. Halucynacja staje się mierzalnym błędem. |
+| **Werdykt liczą reguły w C# (`IRiskRule`)** | Bez zmian względem v1: powtarzalny i testowalny. `ocen_ryzyko` uruchamia te same reguły na profilu zbudowanym z teczki. |
+| **Poziomy kontroli (szybki / standard / wzmożony)** | Podejście oparte na ryzyku z AML. Model dobiera poziom według Skilla, a kod go podnosi, gdy kwota przekracza 15 000 zł. |
+| **Microsoft Agent Framework** | Ten sam stos co w przykładach z zajęć. `ChatClientAgent` obsługuje pętlę tool callingu, `AgentSkillsProvider` daje progressive disclosure Skills (`load_skill`, `read_skill_resource`). |
+| **Warstwowe prompty** | `core.md` (zasady nie do złamania) + `mode-agentic.md` (jak prowadzić dochodzenie) + `format.md` + `audience-*.md`. Procedury konkretnych zadań są w Skills, nie w system prompcie. Tryby v1 używają zamrożonego promptu `mode-tools.md` jako punktu odniesienia. |
+| **Recenzent jako drugi agent** | Kurs: „nowy agent tylko wtedy, gdy wnosi nową rolę”. Recenzent nie ma narzędzi i ocenia raport tylko względem dowodów (zasada czterech oczu z compliance). Domyślnie włącza się, gdy walidator wykryje problem, więc nie podwaja kosztu każdej tury. |
+| **MCP: serwer `rejestry-pl`** | Jeden serwer, wielu klientów: aplikacja webowa, konsola, Claude Code/Desktop, Inspector, ERP. Świadomy podział: **Tools** (działania), **Resources** (teczki do weryfikacji cytatów, opis reguł, baza przepisów), **Prompts** (szablony wybierane przez użytkownika). Serwer jest granicą: trzyma cache i limity zapytań do MF, a model nie widzi URL-i. |
+| **MCP a tool calling w procesie** | Te same `InvestigationTools` są wystawione na dwa sposoby. W procesie: `AIFunction` przekazane modelowi. Przez MCP: `McpServerTool.Create(AIFunction)` po stronie serwera, a po stronie agenta `ListToolsAsync()`. Różnica: MCP standaryzuje udostępnianie i odkrywanie narzędzi (`tools/list`) między procesami i klientami. O wyborze narzędzia nadal decyduje model przez tool calling. |
+| **RAG: BM25 + opcjonalne embeddingi** | Korpus jest mały (ok. 20 fragmentów), a pytania zawierają charakterystyczne słowa („rachunek”, „Biała lista”, „upadłość”). BM25 z prostym rdzeniem dla polskiego działa bez pobierania modelu. Embeddingi (`embeddinggemma`) włącza się konfiguracją. Dwa tryby: deterministyczny (kod ustalenia → przepis) i semantyczny (`szukaj_przepisu`). |
+| **Prawdziwe rejestry z jawnymi lukami** | Biała lista VAT i KRS przez HTTP (cache 12 h), lista sankcyjna UE z oficjalnego CSV (odświeżana co 24 h). CRBR i powiązania osobowe nie mają publicznego źródła, więc zawsze dają „NIE SPRAWDZONO” z linkiem do ręcznej weryfikacji, nigdy ciche „OK”. |
+| **Obserwowalność** | `ToolActivityFeed` opakowuje każde narzędzie, także z MCP, i rejestruje nazwę, argumenty, wynik i czas. UI pokazuje z tego oś czasu, a ewaluacja trajektorię. |
+| **Stan rozmowy jako Scoped** | Teczki, agent i oś czasu żyją w zakresie DI: jeden na sesję konsoli, jeden na kartę przeglądarki w Blazor Server. |
 
 ## Rozpoznanie API (spike, 2026-11-03)
 
@@ -67,17 +78,12 @@ Przykładowa tura w trybie `Tools`:
 | **Lista MSWiA** | Strona gov.pl (HTML). | Do rozpoznania format (HTML/PDF). |
 | **CRBR** | Wyszukiwarka `crbr.podatki.gov.pl` to aplikacja webowa. Nie znaleźliśmy publicznego API. | Plan B: format własny w mocku, a w raporcie link do ręcznej weryfikacji. |
 
-## Ograniczenia (stan na etap 2)
+## Ograniczenia (stan obecny)
 
-- Dane pochodzą wyłącznie z symulowanej bazy (8 fikcyjnych firm).
-- Dopasowanie nazwisk jest dokładne (bez diakrytyków, wielkości liter i kolejności słów), bez odmiany i transliteracji.
-- Rok obrotowy jest przyjmowany jako kalendarzowy. Termin złożenia sprawozdania to 15 lipca (zatwierdzenie do 30 czerwca + 15 dni).
-- Powiązania osobowe sprawdzamy jeden poziom w głąb i tylko dla zarządu (nie dla beneficjentów).
-- W trybie `Injected` każdy 10-cyfrowy ciąg z poprawną sumą kontrolną jest traktowany jak NIP (także np. numer KRS).
-
-## Co dalej
-
-- **Etap 3:** klienci HTTP (`WhiteListClient : IVatWhiteListSource`, `KrsClient : IKrsSource`), z `IHttpClientFactory`, resilience i cache, rejestrowani w `AddDuDiSources`. Obsługa błędów API (400/404/429).
-- **Etap 4:** te same narzędzia jako serwer MCP „rejestry-pl” (C# SDK MCP) wywołujący `ICounterpartyVerifier` i `ContextBuilder`. Agent jako klient MCP.
-- **Etap 5:** RAG z przepisów (Biała lista – art. 96b VAT, art. 117ba Ordynacji, art. 15d CIT, CRBR, sankcje). Agent cytuje przepis przy zaleceniu.
-- **Etap 7:** automatyczne uruchamianie `eval/cases.md`: werdykt (deterministycznie), wywołania narzędzi, brak halucynacji.
+- Na prawdziwych danych CRBR i powiązania osobowe są „NIE SPRAWDZONO” (brak publicznego API, maskowanie nazwisk w KRS). Pełne dochodzenie z powiązaniami działa na symulowanej bazie.
+- Lista sankcyjna MSWiA, CEIDG i Krajowy Rejestr Zadłużonych – tylko ręcznie (linki w zaleceniach).
+- Dopasowanie nazwisk jest dokładne (bez diakrytyków, wielkości liter i kolejności słów), bez transliteracji. Agent może sprawdzić warianty pisowni sam.
+- Baza przepisów to streszczenia przygotowane dla agenta, nie teksty urzędowe.
+- W trybie MCP teczki są w pamięci serwera i wspólne dla jego klientów (identyfikatory S1, S2, …). Restart serwera je czyści.
+- Recenzent poprawia odpowiedź w tej samej sesji, więc w historii zostaje też pierwsza wersja.
+- Tryb agentowy nie był jeszcze uruchamiany na żywym modelu w tej wersji. Testy obejmują narzędzia, politykę i walidator bez LLM.
