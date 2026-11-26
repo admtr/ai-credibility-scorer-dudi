@@ -3,6 +3,7 @@
     <Project Path="src/DuDi.Composition/DuDi.Composition.csproj" />
     <Project Path="src/DuDi.Core/DuDi.Core.csproj" />
     <Project Path="src/DuDi.Knowledge/DuDi.Knowledge.csproj" />
+    <Project Path="src/DuDi.McpServer/DuDi.McpServer.csproj" />
     <Project Path="src/DuDi.Sources/DuDi.Sources.csproj" />
     <Project Path="src/DuDi.Agent/DuDi.Agent.csproj" />
     <Project Path="src/DuDi.Cli/DuDi.Cli.csproj" />
