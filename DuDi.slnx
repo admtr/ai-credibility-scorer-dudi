@@ -7,6 +7,7 @@
     <Project Path="src/DuDi.Sources/DuDi.Sources.csproj" />
     <Project Path="src/DuDi.Agent/DuDi.Agent.csproj" />
     <Project Path="src/DuDi.Cli/DuDi.Cli.csproj" />
+    <Project Path="src/DuDi.Web/DuDi.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/DuDi.Tests/DuDi.Tests.csproj" />

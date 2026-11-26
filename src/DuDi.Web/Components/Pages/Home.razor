@@ -1,0 +1,300 @@
+@page "/"
+@using System.Text
+@using DuDi.Agent
+@using DuDi.Agent.Tools
+@using DuDi.Composition
+@using DuDi.Core.Investigation
+@using DuDi.Core.Risk
+@using DuDi.Knowledge
+@implements IDisposable
+@inject DuDiAgentFactory Factory
+@inject CaseStore Store
+@inject KnowledgeBase Knowledge
+@inject AgentOptions Options
+@inject DataOptions Data
+
+<div class="app">
+    <header class="topbar">
+        <div class="brand">
+            <span class="logo">DuDi</span>
+            <span class="tagline">wstępna weryfikacja kontrahentów w publicznych rejestrach</span>
+        </div>
+        <div class="meta">
+            <span class="chip">@(Data.Source == DataSourceKind.Mock ? "dane testowe (symulowana baza)" : "prawdziwe rejestry")</span>
+            <span class="chip">model: @Options.Model</span>
+            <span class="chip">narzędzia: @(handle?.ToolSource ?? "…")</span>
+            <span class="chip">Recenzent: @Options.Review</span>
+            <button class="ghost" @onclick="ResetAsync" disabled="@busy">Nowa rozmowa</button>
+        </div>
+    </header>
+
+    @if (startupError is not null)
+    {
+        <div class="banner error">@startupError</div>
+    }
+    @if (handle?.Warning is { } warning)
+    {
+        <div class="banner warn">@warning</div>
+    }
+
+    <main class="layout">
+        <section class="chat">
+            <div class="messages">
+                @if (messages.Count == 0)
+                {
+                    <div class="empty">
+                        <h2>Kogo sprawdzamy?</h2>
+                        <p>Podaj NIP kontrahenta. Możesz dodać numer rachunku z faktury i kwotę – DuDi dobierze zakres kontroli.</p>
+                        <div class="examples">
+                            @foreach (var example in Examples)
+                            {
+                                <button class="example" @onclick="() => SendAsync(example)" disabled="@(busy || handle is null)">@example</button>
+                            }
+                        </div>
+                    </div>
+                }
+                @foreach (var m in messages)
+                {
+                    <div class="msg @(m.User ? "user" : "bot")">
+                        <div class="who">@(m.User ? "Ty" : "DuDi")</div>
+                        <div class="body">@MarkdownLite.Render(m.Answer.ToString(), Knowledge)</div>
+                        @if (m.Review.Length > 0)
+                        {
+                            <div class="review">
+                                <div class="review-title">Recenzent i walidator cytatów – uwagi</div>
+                                <div>@MarkdownLite.Render(m.Review.ToString(), Knowledge)</div>
+                            </div>
+                        }
+                        @if (m.Correction.Length > 0)
+                        {
+                            <div class="who">DuDi – poprawiona odpowiedź</div>
+                            <div class="body corrected">@MarkdownLite.Render(m.Correction.ToString(), Knowledge)</div>
+                        }
+                    </div>
+                }
+                @if (busy)
+                {
+                    <div class="thinking">DuDi prowadzi dochodzenie…</div>
+                }
+            </div>
+            <form class="composer" @onsubmit="() => SendAsync(input)">
+                <input @bind="input" @bind:event="oninput" placeholder="np. Sprawdź 774-000-14-54, faktura na 42 000 zł, rachunek 12 3456 …" disabled="@(busy || handle is null)" />
+                <button type="submit" disabled="@(busy || handle is null || string.IsNullOrWhiteSpace(input))">Wyślij</button>
+            </form>
+        </section>
+
+        <aside class="side">
+            <div class="panel">
+                <div class="panel-title">
+                    Przebieg dochodzenia
+                    <span class="count">@activities.Count</span>
+                </div>
+                @if (activities.Count == 0)
+                {
+                    <p class="muted">Tu zobaczysz każde zapytanie agenta do rejestrów – z argumentami, wynikiem i czasem.</p>
+                }
+                <ol class="timeline">
+                    @foreach (var a in activities)
+                    {
+                        <li class="@(a.Result.StartsWith("BŁĄD") ? "fail" : "")">
+                            <details>
+                                <summary><code>@a.Name</code> <span class="muted">@a.Arguments</span> <span class="ms">@((int)a.Duration.TotalMilliseconds) ms</span></summary>
+                                <pre>@a.Result</pre>
+                            </details>
+                        </li>
+                    }
+                    @if (running is { } r)
+                    {
+                        <li class="running"><code>@r.Name</code> <span class="muted">@r.Arguments</span></li>
+                    }
+                </ol>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Teczki spraw</div>
+                @if (Store.All.Count == 0)
+                {
+                    <p class="muted">@(handle?.ToolSource.StartsWith("MCP") == true ? "Teczki prowadzi serwer MCP rejestry-pl – fakty widać w przebiegu dochodzenia." : "Brak spraw w tej rozmowie.")</p>
+                }
+                @foreach (var c in Store.All)
+                {
+                    <div class="case">
+                        <div class="case-head">
+                            <strong>@c.Id</strong>
+                            <span>@(c.CompanyName ?? c.Nip.ToDisplayString())</span>
+                            @if (c.LastAssessment?.Verdict is { } v)
+                            {
+                                <span class="verdict v-@v.ToString().ToLowerInvariant()">@v.ToPolishVerdict()</span>
+                            }
+                        </div>
+                        <div class="muted small">
+                            NIP @c.Nip.ToDisplayString() · @InvestigationService.Describe(c.Level) · zapytania: @c.ToolCalls
+                            @if (c.ParentCaseId is not null) { <span> · powiązana z @c.ParentCaseId</span> }
+                        </div>
+                        <details>
+                            <summary>Fakty (@c.Evidence.Count)</summary>
+                            <ul class="facts">
+                                @foreach (var e in c.Evidence)
+                                {
+                                    <li><span class="cite">@e.Id</span> @e.Statement <span class="muted">(@e.Source, @e.CheckedOn.ToString("yyyy-MM-dd"))</span></li>
+                                }
+                            </ul>
+                        </details>
+                    </div>
+                }
+                @if (messages.Any(m => !m.User))
+                {
+                    <a class="export" href="@ExportHref()" download="dudi-dokumentacja-weryfikacji.md">Pobierz dokumentację weryfikacji (.md)</a>
+                }
+            </div>
+        </aside>
+    </main>
+</div>
+
+@code {
+    private sealed class ChatEntry(bool user, string text)
+    {
+        public bool User { get; } = user;
+        public StringBuilder Answer { get; } = new(text);
+        public StringBuilder Review { get; } = new();
+        public StringBuilder Correction { get; } = new();
+    }
+
+    private readonly List<ChatEntry> messages = [];
+    private readonly List<ToolActivity> activities = [];
+    private ToolInvocation? running;
+    private DuDiAgentHandle? handle;
+    private string? startupError;
+    private string input = "";
+    private bool busy;
+    private string limitsText = "";
+    private CancellationTokenSource? cts;
+
+    private string[] Examples => Data.Source == DataSourceKind.Mock
+        ? ["Sprawdź 925-575-73-34, faktura na 18 400 zł, rachunek 20 1240 1037 9198 6621 8187 1482",
+           "Nowy dostawca, kontrakt roczny: 540-915-36-39",
+           "Czy mogę współpracować z firmą 809-720-28-19?"]
+        : ["Sprawdź firmę 774-000-14-54", "Czy mogę zapłacić fakturę na 9 000 zł firmie 774-000-14-54?", "Co grozi za zapłatę na rachunek spoza Białej listy?"];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Store.CaseChanged += OnCaseChanged;
+        limitsText = "";
+
+        try
+        {
+            handle = await Factory.CreateAsync();
+            handle.Feed.Started += OnStarted;
+            handle.Feed.Completed += OnCompleted;
+        }
+        catch (Exception ex)
+        {
+            startupError = $"Nie udało się uruchomić agenta: {ex.Message}";
+        }
+    }
+
+    private void OnStarted(ToolInvocation call) => InvokeAsync(() => { running = call; StateHasChanged(); });
+
+    private void OnCompleted(ToolActivity activity) => InvokeAsync(() =>
+    {
+        running = null;
+        activities.Add(activity);
+        StateHasChanged();
+    });
+
+    private void OnCaseChanged(InvestigationCase _) => InvokeAsync(StateHasChanged);
+
+    private async Task SendAsync(string text)
+    {
+        if (handle is null || busy || string.IsNullOrWhiteSpace(text))
+            return;
+
+        input = "";
+        busy = true;
+        messages.Add(new ChatEntry(true, text.Trim()));
+        var reply = new ChatEntry(false, "");
+        messages.Add(reply);
+        cts = new CancellationTokenSource();
+        var lastRender = DateTime.UtcNow;
+
+        try
+        {
+            await foreach (var chunk in handle.Agent.AskStreamingAsync(text.Trim(), cts.Token))
+            {
+                (chunk.Kind switch
+                {
+                    AgentChunkKind.Review => reply.Review,
+                    AgentChunkKind.Correction => reply.Correction,
+                    _ => reply.Answer
+                }).Append(chunk.Text);
+
+                if (DateTime.UtcNow - lastRender > TimeSpan.FromMilliseconds(80))
+                {
+                    lastRender = DateTime.UtcNow;
+                    StateHasChanged();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            reply.Answer.Append($"\n\n**Błąd:** {ex.Message}");
+        }
+        finally
+        {
+            busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private Task ResetAsync()
+    {
+        cts?.Cancel();
+        handle?.Agent.Reset();
+        handle?.Feed.Clear();
+        messages.Clear();
+        activities.Clear();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Dokumentacja weryfikacji (dowód należytej staranności): rozmowa, fakty z datami i źródłami, przebieg zapytań.</summary>
+    private string ExportHref()
+    {
+        var sb = new StringBuilder($"# Dokumentacja weryfikacji kontrahenta – DuDi\n\nWygenerowano: {DateTime.Now:yyyy-MM-dd HH:mm}\n");
+        sb.AppendLine($"Dane: {(Data.Source == DataSourceKind.Mock ? "symulowana baza (dane testowe)" : "publiczne rejestry")}; model: {Options.Model}\n");
+        sb.AppendLine("## Rozmowa\n");
+
+        foreach (var m in messages)
+            sb.AppendLine($"**{(m.User ? "Użytkownik" : "DuDi")}:** {(m.Correction.Length > 0 ? m.Correction : m.Answer)}\n");
+
+        foreach (var c in Store.All)
+        {
+            sb.AppendLine($"## Sprawa {c.Id}: {c.CompanyName ?? "nieustalona"} (NIP {c.Nip.ToDisplayString()})\n");
+            sb.AppendLine($"Poziom kontroli: {InvestigationService.Describe(c.Level)}; werdykt programu: {c.LastAssessment?.Verdict?.ToPolishVerdict() ?? "nie wyliczono"}\n");
+
+            foreach (var e in c.Evidence)
+                sb.AppendLine($"- {e.ToLine()}");
+
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("## Przebieg zapytań\n");
+
+        foreach (var a in activities)
+            sb.AppendLine($"- `{a.Name}` ({a.Arguments}) – {(int)a.Duration.TotalMilliseconds} ms");
+
+        sb.AppendLine("\n_To wstępna weryfikacja na podstawie publicznych rejestrów, nie decyzja._");
+        return "data:text/markdown;charset=utf-8," + Uri.EscapeDataString(sb.ToString());
+    }
+
+    public void Dispose()
+    {
+        Store.CaseChanged -= OnCaseChanged;
+        cts?.Cancel();
+
+        if (handle is not null)
+        {
+            handle.Feed.Started -= OnStarted;
+            handle.Feed.Completed -= OnCompleted;
+        }
+    }
+}
